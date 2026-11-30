@@ -57,6 +57,19 @@
     .slot-status { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.3px; padding: 2px 7px; border-radius: 4px; background: var(--gray-100); color: var(--gray-400); white-space: nowrap; }
     .slot-status.on { background: var(--navy-light); color: var(--navy); }
     .slot-body { padding: 0 14px 12px; }
+    .name-wrap { position: relative; }
+    .name-wrap input[type=text] { padding-right: 38px; }
+    .clear-name { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border: none; border-radius: 50%; background: var(--gray-100); color: var(--gray-700); font-size: 13px; cursor: pointer; line-height: 1; }
+    .clear-name:hover { background: var(--gray-200); }
+    .clear-name[hidden] { display: none; }
+    .slot-reset { background: none; border: none; color: var(--gray-400); font-size: 12px; font-family: 'Roboto', sans-serif; text-decoration: underline; cursor: pointer; padding: 6px 0 0; }
+    .slot-reset:hover { color: var(--navy); }
+    .sb-extra { border: 1.5px dashed var(--gray-200); border-radius: 9px; padding: 12px 14px; margin-top: 4px; }
+    .sb-extra-title { font-size: 14px; font-weight: 600; color: var(--navy); }
+    .sb-extra-desc { font-size: 12px; color: var(--gray-400); margin: 3px 0 10px; line-height: 1.4; }
+    .sb-extra .field { margin-bottom: 8px; }
+    .sb-add { background: white; border: 1.5px solid var(--gray-200); border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; color: var(--navy); font-family: 'Roboto', sans-serif; cursor: pointer; }
+    .sb-add:hover { border-color: var(--navy); background: var(--navy-light); }
     .milestone { border-top: 1px solid var(--gray-100); padding: 4px 0; }
     .milestone .sb-name { margin: 2px 0 6px 27px; }
     .milestone .sb-name input { font-size: 16px; padding: 7px 10px; }
@@ -224,6 +237,12 @@
       </div>
       <div class="view-hint" id="view-hint"></div>
       <div id="slots"></div>
+      <div class="sb-extra">
+        <div class="sb-extra-title">Skill Builders on their own</div>
+        <div class="sb-extra-desc">Skill Builders done without a module? Add each one here. They all go together in one Skill Builders box.</div>
+        <div id="extra-sbs"></div>
+        <button type="button" class="sb-add" id="sb-add">+ Add a Skill Builder</button>
+      </div>
     </div>
 
     <div class="card">
@@ -262,6 +281,7 @@
   //  CONFIG
   // ═══════════════════════════════════════════════════════════
   const MAX_MODULES = 5;
+  const MAX_EXTRA_SB = 10;
   const STORAGE_KEY = 'prisms-progress-report-draft-v2';
 
   // Shared milestone rows, top to bottom. `nameKey` marks the two Skill Builders
@@ -303,7 +323,7 @@
 
   // Skill Builders from a named module that isn't showing yet get their
   // own card/column so the teacher's work never disappears.
-  const SB_CARD = { name: 'Skill Builders', color: '#4B5563' };
+  const SB_CARD = { name: 'Skill Builders', color: '#4B5563', extraRow: 'Other Skill Builders', extraDetail: 'Skill Builder' };
 
   // "Goals" view: every named module shows (done steps marked, the rest
   // listed as still to come), padded with empty columns up to 3–5.
@@ -366,8 +386,12 @@
   function emptyModule() {
     return { name: '', prereqName: '', spacedName: '', done: { prereq: false, content: false, proximal: false, spaced: false, eou: false } };
   }
+  function cleanExtras(list) {
+    const out = (Array.isArray(list) ? list : []).filter(v => typeof v === 'string').slice(0, MAX_EXTRA_SB);
+    return out.length ? out : [''];
+  }
   function emptyState() {
-    return { teacher: '', tutorial: false, note: '', champion: false, view: 'completed', goalCount: 3, modules: Array.from({ length: MAX_MODULES }, emptyModule) };
+    return { teacher: '', tutorial: false, note: '', champion: false, view: 'completed', goalCount: 3, extraSBs: [''], modules: Array.from({ length: MAX_MODULES }, emptyModule) };
   }
   function loadState() {
     try {
@@ -379,6 +403,7 @@
         m.done = Object.assign(emptyModule().done, m.done || {});
         return m;
       });
+      s.extraSBs = cleanExtras(s.extraSBs);
       return s;
     } catch (e) { return emptyState(); }
   }
@@ -403,20 +428,7 @@
         detail: (ms.nameKey && m.done[ms.key]) ? (m[ms.nameKey] || '').trim() : ''
       }))
     }));
-    // Standalone Skill Builders (module not on the report yet) — Completed view only
-    const sbOnly = goals ? [] : s.modules.filter(m => m.name.trim() && !isModuleIncluded(m));
-    const sbCells = MILESTONES.map(ms => {
-      if (!ms.nameKey) return { done: false, label: ms.label, detail: '' };
-      const hits = sbOnly.filter(m => m.done[ms.key]).map(m => (m[ms.nameKey] || '').trim() ? `${m[ms.nameKey].trim()} (${m.name.trim()})` : m.name.trim());
-      return { done: hits.length > 0, label: ms.label, detail: hits.join('\n') };
-    });
-    const sbEarned = [];
-    MILESTONES.filter(ms => ms.nameKey).forEach(ms => sbOnly.filter(m => m.done[ms.key]).forEach(m => {
-      const named = (m[ms.nameKey] || '').trim();
-      sbEarned.push({ label: named || ms.label, detail: named ? `${ms.label} · ${m.name.trim()}` : m.name.trim() });
-    }));
-    if (sbEarned.length) columns.push({ name: SB_CARD.name, rgb: hexToRgb(SB_CARD.color), cells: sbCells, standalone: true, earnedOverride: sbEarned });
-    columns.forEach(c => { c.earned = c.earnedOverride || c.cells.filter(cell => cell.done); });
+    columns.forEach(c => { c.earned = c.cells.filter(cell => cell.done); });
     if (goals) {
       // Show every step: done ones celebrated, the rest as what's still to come.
       columns.forEach((c, i) => {
@@ -428,6 +440,29 @@
           cells: MILESTONES.map(ms => ({ done: false, label: ms.label, detail: '' })), earned: [], items: [] });
       }
     }
+    // Skill Builders card: SBs from modules not on the report yet (Completed view only),
+    // plus Skill Builders entered on their own (both views).
+    const sbOnly = goals ? [] : s.modules.filter(m => m.name.trim() && !isModuleIncluded(m));
+    const extras = (s.extraSBs || []).map(v => v.trim()).filter(Boolean);
+    const rows = MILESTONES.map(ms => ({ label: ms.label, type: ms.type }));
+    const sbCells = MILESTONES.map(ms => {
+      if (!ms.nameKey) return { done: false, label: ms.label, detail: '' };
+      const hits = sbOnly.filter(m => m.done[ms.key]).map(m => (m[ms.nameKey] || '').trim() ? `${m[ms.nameKey].trim()} (${m.name.trim()})` : m.name.trim());
+      return { done: hits.length > 0, label: ms.label, detail: hits.join('\n') };
+    });
+    const sbEarned = [];
+    MILESTONES.filter(ms => ms.nameKey).forEach(ms => sbOnly.filter(m => m.done[ms.key]).forEach(m => {
+      const named = (m[ms.nameKey] || '').trim();
+      sbEarned.push({ label: named || ms.label, detail: named ? `${ms.label} · ${m.name.trim()}` : m.name.trim() });
+    }));
+    extras.forEach(name => sbEarned.push({ label: name, detail: SB_CARD.extraDetail }));
+    if (extras.length) {
+      // Extra grid row only the Skill Builders column fills.
+      rows.push({ label: SB_CARD.extraRow, type: 'sb' });
+      columns.forEach(c => c.cells.push({ done: false, label: SB_CARD.extraRow, detail: '' }));
+      sbCells.push({ done: true, label: SB_CARD.extraRow, detail: extras.join('\n') });
+    }
+    if (sbEarned.length) columns.push({ name: SB_CARD.name, rgb: hexToRgb(SB_CARD.color), cells: sbCells, standalone: true, earned: sbEarned });
     columns.forEach(c => { if (!c.items) c.items = c.earned; });
     const milestoneCount = (s.tutorial ? 1 : 0) + columns.reduce((n, c) => n + c.earned.length, 0);
     return {
@@ -435,7 +470,7 @@
       tutorialComplete: !!s.tutorial,
       note: s.note.trim(),
       champion: !!s.champion,
-      rows: MILESTONES.map(ms => ({ label: ms.label, type: ms.type })),
+      rows,
       columns,
       view: goals ? 'goals' : 'completed',
       milestoneCount,
@@ -464,17 +499,53 @@
         <div class="slot-body">
           <div class="field">
             <label for="mod-${i}-name">Module name</label>
-            <input type="text" id="mod-${i}-name" list="module-suggestions" autocomplete="off" data-slot="${i}" data-field="name" value="${esc(m.name)}" placeholder="e.g. DNA Structure & Function" />
+            <div class="name-wrap">
+              <input type="text" id="mod-${i}-name" list="module-suggestions" autocomplete="off" data-slot="${i}" data-field="name" value="${esc(m.name)}" placeholder="e.g. DNA Structure & Function" />
+              <button type="button" class="clear-name" data-clear-name="${i}" aria-label="Clear Module ${i + 1} name" title="Clear name" ${m.name ? '' : 'hidden'}>✕</button>
+            </div>
           </div>
           ${MILESTONES.map(ms => `
             <div class="milestone">
               <label class="check"><input type="checkbox" data-slot="${i}" data-done="${ms.key}" ${m.done[ms.key] ? 'checked' : ''} /> <span>${esc(ms.label)}</span></label>
               ${ms.nameKey ? `<div class="field sb-name"><input type="text" list="sb-suggestions" autocomplete="off" aria-label="Module ${i + 1} ${esc(ms.label)} name (optional)" data-slot="${i}" data-field="${ms.nameKey}" value="${esc(m[ms.nameKey])}" placeholder="Skill Builder name (optional)" /></div>` : ''}
             </div>`).join('')}
+          <button type="button" class="slot-reset" data-reset-slot="${i}">Clear this module</button>
         </div>
       </details>`).join('');
     updateSlotSummaries();
   }
+
+  function renderExtras() {
+    $('extra-sbs').innerHTML = state.extraSBs.map((v, i) => `
+      <div class="field"><div class="name-wrap">
+        <input type="text" list="sb-suggestions" autocomplete="off" data-extra="${i}" value="${esc(v)}" placeholder="Skill Builder name" aria-label="Skill Builder ${i + 1}" />
+        <button type="button" class="clear-name" data-remove-extra="${i}" aria-label="Remove Skill Builder ${i + 1}" title="Remove">✕</button>
+      </div></div>`).join('');
+    $('sb-add').hidden = state.extraSBs.length >= MAX_EXTRA_SB;
+  }
+  $('sb-add').addEventListener('click', () => {
+    if (state.extraSBs.length >= MAX_EXTRA_SB) return;
+    state.extraSBs.push(''); renderExtras(); onChange();
+    const inputs = $('extra-sbs').querySelectorAll('input'); inputs[inputs.length - 1].focus();
+  });
+  $('extra-sbs').addEventListener('click', e => {
+    const b = e.target.closest('[data-remove-extra]'); if (!b) return;
+    state.extraSBs.splice(+b.dataset.removeExtra, 1);
+    if (!state.extraSBs.length) state.extraSBs = [''];
+    renderExtras(); onChange();
+  });
+  $('slots').addEventListener('click', e => {
+    const clear = e.target.closest('[data-clear-name]'), reset = e.target.closest('[data-reset-slot]');
+    if (clear) {
+      const i = +clear.dataset.clearName, input = $(`mod-${i}-name`);
+      state.modules[i].name = ''; input.value = ''; input.focus(); onChange();
+    } else if (reset) {
+      const i = +reset.dataset.resetSlot;
+      state.modules[i] = emptyModule(); renderSlots();
+      document.querySelector(`.slot[data-slot="${i}"]`).open = true;
+      $(`mod-${i}-name`).focus(); onChange();
+    }
+  });
 
   function updateSlotSummaries() {
     document.querySelectorAll('.slot').forEach(el => {
@@ -488,6 +559,7 @@
       statusEl.textContent = on ? 'On report' : sbOnly ? 'In Skill Builders' : (m.name.trim() ? 'Not shown' : '');
       statusEl.classList.toggle('on', on);
       statusEl.style.display = statusEl.textContent ? '' : 'none';
+      el.querySelector('[data-clear-name]').hidden = !m.name;
     });
   }
 
@@ -503,6 +575,7 @@
     const t = e.target;
     if (t.id === 'teacher') state.teacher = t.value;
     else if (t.id === 'note') state.note = t.value;
+    else if (t.dataset.extra !== undefined) state.extraSBs[+t.dataset.extra] = t.value;
     else if (t.dataset.field) state.modules[+t.dataset.slot][t.dataset.field] = t.value;
     else return;
     onChange();
@@ -538,7 +611,7 @@
     document.querySelectorAll('[data-goals]').forEach(b => b.setAttribute('aria-pressed', String(+b.dataset.goals === state.goalCount)));
     $('goal-count-row').style.display = state.view === 'goals' ? '' : 'none';
     $('view-hint').textContent = state.view === 'goals'
-      ? 'Every module you name shows, with steps still to come in gray. Unused columns appear as “Next module” spaces.'
+      ? 'Every module you name shows, with steps still to come in gray. Unused columns appear as “Next module” spaces. Skill Builders added on their own get their own box.'
       : 'Only modules with a Content Module or CFU checked show. Skill Builders on their own get a Skill Builders card.';
   }
   document.querySelectorAll('[data-view]').forEach(b => b.addEventListener('click', () => { state.view = b.dataset.view; syncViewControls(); onChange(); }));
@@ -593,6 +666,18 @@
   // ═══════════════════════════════════════════════════════════
   const PRISMS_LOGO_IMG = new Image();
   PRISMS_LOGO_IMG.src = 'assets/prisms-logo.png';
+  // The source logo is 3200px wide; embedding it as-is made every PDF ~20 MB.
+  // Shrink it once to a print-sharp 600px copy before it goes in the PDF.
+  let pdfLogoData = null;
+  function pdfLogo() {
+    if (pdfLogoData) return pdfLogoData;
+    if (!PRISMS_LOGO_IMG.complete || !PRISMS_LOGO_IMG.naturalWidth) return null;
+    const cv = document.createElement('canvas');
+    cv.width = 600; cv.height = Math.round(600 / PRISMS_LOGO_ASPECT);
+    cv.getContext('2d').drawImage(PRISMS_LOGO_IMG, 0, 0, cv.width, cv.height);
+    pdfLogoData = cv.toDataURL('image/png');
+    return pdfLogoData;
+  }
   const PRISMS_LOGO_ASPECT = 3200 / 1573;
   const C = {
     pink: [219, 24, 115], rose: [217, 74, 93], brandRed: [230, 91, 87], coral: [227, 103, 59],
@@ -630,7 +715,8 @@
     const W = doc.internal.pageSize.getWidth(), H = doc.internal.pageSize.getHeight(), L = 15, R = W - 15, CW = R - L;
 
     // Header
-    if (PRISMS_LOGO_IMG.complete && PRISMS_LOGO_IMG.naturalWidth > 0) doc.addImage(PRISMS_LOGO_IMG, 'PNG', L, 5, 9 * PRISMS_LOGO_ASPECT, 9);
+    const logo = pdfLogo();
+    if (logo) doc.addImage(logo, 'PNG', L, 5, 9 * PRISMS_LOGO_ASPECT, 9, 'prisms-logo', 'FAST');
     else { doc.setFont('helvetica', 'bold'); doc.setFontSize(13); ink(doc, C.pink); doc.text('Prisms', L, 11); }
     drawGradientBar(doc, 17, 9);
     doc.setFont('helvetica', 'bold'); doc.setFontSize(11); ink(doc, [255, 255, 255]);
@@ -709,6 +795,8 @@
       const n = report.columns.length;
       const labelW = landscape ? 50 : 52;
       const colW = (CW - labelW) / n, pad = 2.6;
+      // The extra "Other Skill Builders" row needs a little room, so rows get tighter.
+      const tight = report.rows.length > MILESTONES.length;
 
       doc.setFont('helvetica', 'bold'); doc.setFontSize(10);
       const heads = report.columns.map(c => doc.splitTextToSize(c.name, colW - pad * 2));
@@ -732,7 +820,7 @@
         doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
         const details = report.columns.map(c => c.cells[ri].detail ? doc.splitTextToSize(c.cells[ri].detail, colW - pad * 2) : []);
         const cellH = Math.max(...report.columns.map((c, i) => c.cells[ri].done ? 6.6 + (details[i].length ? 1.2 + details[i].length * lh(8) : 0) : 0));
-        const rowH = Math.max(12, labelLines.length * lh(9.5) + pad * 2, cellH + pad * 2);
+        const rowH = Math.max(tight ? 9 : 12, labelLines.length * lh(9.5) + pad * (tight ? 1.4 : 2), cellH + pad * (tight ? 1.2 : 2));
 
         fill(doc, rowFill(row.type, WHITE)); doc.rect(L, y, labelW, rowH, 'F');
         report.columns.forEach((c, i) => { fill(doc, rowFill(row.type, c.rgb)); doc.rect(L + labelW + colW * i, y, colW, rowH, 'F'); });
@@ -788,7 +876,7 @@
       y += 8;
       doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5);
       const lines = doc.splitTextToSize(report.note, CW);
-      if (y + 6 + lines.length * 5 > H - 14) { doc.addPage(); y = 20; }
+      if (y + 6 + lines.length * 5 > H - 12) { doc.addPage(); y = 20; }
       doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); ink(doc, C.navy);
       doc.text('FROM YOUR COACH', L, y);
       doc.setFont('helvetica', 'normal'); doc.setFontSize(10.5); ink(doc, C.text);
@@ -817,7 +905,7 @@
   function loadSaved() { try { return JSON.parse(localStorage.getItem(SAVED_KEY)) || {}; } catch (e) { return {}; } }
   function writeSaved(all) { try { localStorage.setItem(SAVED_KEY, JSON.stringify(all)); return true; } catch (e) { return false; } }
   // What gets remembered: everything except the coach note, which is for one visit.
-  const snapshot = st => ({ teacher: st.teacher.trim(), tutorial: st.tutorial, champion: st.champion, view: st.view, goalCount: st.goalCount, modules: st.modules });
+  const snapshot = st => ({ teacher: st.teacher.trim(), tutorial: st.tutorial, champion: st.champion, view: st.view, goalCount: st.goalCount, extraSBs: st.extraSBs, modules: st.modules });
   let savedFilter = '';
 
   function saveCurrentTeacher() {
@@ -830,7 +918,7 @@
     return !!rec && JSON.stringify(rec.data) === JSON.stringify(snapshot(state));
   }
   function formIsEmpty() {
-    return !state.teacher.trim() && !state.tutorial && !state.champion && !state.note.trim() &&
+    return !state.teacher.trim() && !state.tutorial && state.extraSBs.every(v => !v.trim()) && !state.champion && !state.note.trim() &&
       state.modules.every(m => !m.name.trim() && !m.prereqName.trim() && !m.spacedName.trim() && !Object.values(m.done).some(Boolean));
   }
 
@@ -863,7 +951,8 @@
       if (teacherKey(state.teacher) !== open.dataset.open && !formIsEmpty() && !currentMatchesSaved() &&
           !confirm(`Replace the current form with ${rec.data.teacher}’s saved report? Unsaved changes for ${state.teacher.trim() || 'this teacher'} will be lost.`)) return;
       state = Object.assign(emptyState(), JSON.parse(JSON.stringify(rec.data)), { note: '' });
-      saveState(); syncTopFields(); renderSlots(); renderPreview(); renderSaved();
+      state.extraSBs = cleanExtras(state.extraSBs);
+      saveState(); syncTopFields(); renderSlots(); renderExtras(); renderPreview(); renderSaved();
       $('status').textContent = `Opened ${rec.data.teacher}. Check what’s new, then download.`;
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else if (del) {
@@ -889,14 +978,14 @@
     if (name && !currentMatchesSaved() && !confirm(`${name}’s latest changes aren’t saved yet (they save when you download the PDF). Clear the form anyway?`)) return;
     state = emptyState();
     try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
-    syncTopFields(); renderSlots(); renderPreview();
+    syncTopFields(); renderSlots(); renderExtras(); renderPreview();
     renderSaved();
     $('status').textContent = 'Cleared. Ready for the next teacher.';
     window.scrollTo({ top: 0, behavior: 'smooth' });
     $('teacher').focus({ preventScroll: true });
   });
 
-  syncTopFields(); renderSlots(); renderPreview(); renderSaved();
+  syncTopFields(); renderSlots(); renderExtras(); renderPreview(); renderSaved();
 </script>
 </body>
 </html>
