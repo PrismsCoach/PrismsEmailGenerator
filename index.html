@@ -237,12 +237,9 @@
 
         <div class="card">
           <div class="card-header"><span class="card-number">4</span><div><div class="card-title">Up Next <span class="opt-tag">Optional</span></div>
-            <div class="card-desc">Pick the next priority module. Its Toolkit materials are linked in the email automatically.</div></div></div>
-          <div class="field"><label for="p-next-module">Next priority module</label>
-            <div class="ac-wrap"><input type="text" id="p-next-module" data-save data-ac placeholder="Click to choose, or type to search" autocomplete="off" /><div class="ac-dropdown"></div></div>
-            <div class="hint" id="p-next-status"></div>
-          </div>
-          <div class="field" id="p-next-link-field" style="display:none"><label for="p-next-link">Module Toolkit link</label><input type="url" id="p-next-link" data-save data-link placeholder="Paste the Toolkit link" /><div class="hint" data-link-hint="p-next-link"></div></div>
+            <div class="card-desc">Pick up to three next priority modules. Each one’s Toolkit materials are linked in the email automatically.</div></div></div>
+          <div id="next-modules"></div>
+          <button type="button" class="btn btn-ghost btn-small" id="add-module-btn" style="margin-top:4px">+ Add another module</button>
         </div>
 
         <div class="card">
@@ -395,7 +392,7 @@
     subjectEdited: false,
     copiedSinceChange: true,
     liveNotes: {},
-    nextLinkFor: '',           // module name a pasted Up Next Toolkit link was pasted for
+    nextLinkFor: {},           // per Up Next slot: the module name a pasted Toolkit link was pasted for
     quickId: 'pre-module',
     q: {}                      // quick-email field values, shared across quick templates
   };
@@ -522,22 +519,23 @@
       }
     }
 
-    const nextModule = val('p-next-module');
-    if (nextModule) {
-      const m = moduleMaterials(nextModule, $('p-next-link').value);
+    const nextModules = NEXT_SFX.map(sfx => ({ name: val('p-next-module' + sfx), link: $('p-next-link' + sfx).value })).filter(x => x.name);
+    if (nextModules.length) {
       B.push({ t: 'h', text: 'Up Next' });
-      B.push({ t: 'p', html: 'Your next priority module is: ' + aModule(nextModule, m.toolkit) + '<br>Before your next Prisms lesson:' });
-      // Approved wording names Part I and Part II. The singular is used only when the Toolkit data
-      // confirms a single Synthesis Activity; unknown modules keep the approved wording, unlinked.
-      const synth = m.synthParts === 1
-        ? 'Complete the ' + b(a('Synthesis Activity', m.synth1)) + ' as a student.'
-        : 'Complete ' + b(a('Synthesis Part I', m.synth1)) + ' and ' + b(a('Part II', m.synth2)) + ' as a student.';
-      B.push({ t: 'ul', items: [
-        'Experience the module in headset and review the ' + b(a('Module Takeaways video', m.takeaways)) + '.',
-        synth,
-        'Internalize and annotate the ' + lessonGuidePhrase(m) + ', focusing on exemplar responses and probing questions.',
-        'Prepare the ' + b('classroom routines/materials') + ' you’ll need to lead the lesson.'
-      ] });
+      if (nextModules.length === 1) {
+        // Approved template wording for a single module.
+        const { name, link } = nextModules[0]; const m = moduleMaterials(name, link);
+        B.push({ t: 'p', html: 'Your next priority module is: ' + aModule(name, m.toolkit) + '<br>Before your next Prisms lesson:' });
+        B.push({ t: 'ul', items: upNextChecklist(m) });
+      } else {
+        // Several modules: the same approved checklist under each one, with that module's own links.
+        B.push({ t: 'p', html: 'Your next priority modules are:' });
+        nextModules.forEach(({ name, link }) => {
+          const m = moduleMaterials(name, link);
+          B.push({ t: 'p', html: aModule(name, m.toolkit) + '<br>Before this Prisms lesson:' });
+          B.push({ t: 'ul', items: upNextChecklist(m) });
+        });
+      }
     }
 
     const items = RESOURCE_KEYS.filter(k => state.resources.has(k)).map(k => a(LINKS[k].label, LINKS[k].url));
@@ -553,6 +551,20 @@
     B.push({ t: 'p', html: 'Thank you for your partnership as we continue refining Prisms together.' });
     signoff(B, 'Yours in partnership,');
     return B;
+  }
+  // The approved Up Next checklist for one module, linked to that module's Toolkit materials.
+  function upNextChecklist(m) {
+    // Approved wording names Part I and Part II. The singular is used only when the Toolkit data
+    // confirms a single Synthesis Activity; unknown modules keep the approved wording, unlinked.
+    const synth = m.synthParts === 1
+      ? 'Complete the ' + b(a('Synthesis Activity', m.synth1)) + ' as a student.'
+      : 'Complete ' + b(a('Synthesis Part I', m.synth1)) + ' and ' + b(a('Part II', m.synth2)) + ' as a student.';
+    return [
+      'Experience the module in headset and review the ' + b(a('Module Takeaways video', m.takeaways)) + '.',
+      synth,
+      'Internalize and annotate the ' + lessonGuidePhrase(m) + ', focusing on exemplar responses and probing questions.',
+      'Prepare the ' + b('classroom routines/materials') + ' you’ll need to lead the lesson.'
+    ];
   }
   function postSubject() {
     const vt = VISIT_TYPES.find(v => v.id === state.visitType) || VISIT_TYPES[1];
@@ -866,7 +878,9 @@
   // A pasted Toolkit link belongs to the module it was pasted for. If the coach switches modules,
   // drop it so it can't attach to the new module.
   function dropStaleModuleLinks() {
-    if (val('p-next-link') && normName(val('p-next-module')) !== state.nextLinkFor) $('p-next-link').value = '';
+    NEXT_SFX.forEach(sfx => {
+      if (val('p-next-link' + sfx) && normName(val('p-next-module' + sfx)) !== (state.nextLinkFor[sfx] || '')) $('p-next-link' + sfx).value = '';
+    });
     if (qv('moduleLink') && normName(qv('module')) !== state.q.moduleLinkFor) {
       state.q.moduleLink = '';
       if ($('q-moduleLink')) $('q-moduleLink').value = '';
@@ -891,7 +905,11 @@
       if (i > 0 && val('p-focus' + sfx)) $('focus-area' + sfx).hidden = false;
     });
     $('add-area-btn').hidden = !val('p-focus') || AREA_SFX.every(sfx => !$('focus-area' + sfx).hidden);
-    moduleStatus(val('p-next-module'), $('p-next-status'), $('p-next-link-field'));
+    NEXT_SFX.forEach((sfx, i) => {
+      moduleStatus(val('p-next-module' + sfx), $('p-next-status' + sfx), $('p-next-link-field' + sfx));
+      if (i > 0 && val('p-next-module' + sfx)) $('next-module' + sfx).hidden = false;
+    });
+    $('add-module-btn').hidden = !val('p-next-module') || NEXT_SFX.every(sfx => !$('next-module' + sfx).hidden);
     if (!post) moduleStatus(qv('module'), $('q-module-status'), $('q-module-link-field'));
     document.querySelectorAll('[data-qwrap]').forEach(w => { w.hidden = !qShown(w.dataset.qwrap); });
     ROUTINES.forEach(r => {
@@ -936,6 +954,20 @@
     document.querySelectorAll('[data-count]').forEach(btn => btn.setAttribute('aria-pressed', btn.dataset.count === c));
     $('p-celebration-stem').textContent = c === 'few' ? 'I wanted to share a few moments that stood out…' : 'I wanted to share one moment that stood out…';
   }
+  // Up Next modules: the first is always shown; up to two more can be added.
+  const NEXT_SFX = ['', '-2', '-3'];
+  function nextModuleHtml(sfx, i) {
+    return `<div class="next-module" id="next-module${sfx}"${i ? ' hidden' : ''}>
+      ${i ? '<hr class="divider" />' : ''}
+      <div class="field"><label for="p-next-module${sfx}">${i ? 'Another priority module' : 'Next priority module'}</label>
+        <div class="ac-wrap"><input type="text" id="p-next-module${sfx}" data-save data-ac placeholder="Click to choose, or type to search" autocomplete="off" /><div class="ac-dropdown"></div></div>
+        <div class="hint" id="p-next-status${sfx}"></div>
+      </div>
+      <div class="field" id="p-next-link-field${sfx}" style="display:none"><label for="p-next-link${sfx}">Module Toolkit link</label><input type="url" id="p-next-link${sfx}" data-save data-link data-next-link="${sfx}" placeholder="Paste the Toolkit link" /><div class="hint" data-link-hint="p-next-link${sfx}"></div></div>
+      ${i ? `<button type="button" class="tip-toggle" data-remove-module="${sfx}" style="color:var(--gray-500)">Remove this module</button>` : ''}
+    </div>`;
+  }
+
   // Areas to prioritize: the first is always shown; up to two more can be added.
   const AREA_SFX = ['', '-2', '-3'];
   function areaBlockHtml(sfx, i) {
@@ -1080,6 +1112,8 @@
       state.resources.clear(); state.resourcesTouched = false; renderResourceList();
       state.liveNotes = {};
       AREA_SFX.slice(1).forEach(sfx => { $('focus-area' + sfx).hidden = true; });
+      NEXT_SFX.slice(1).forEach(sfx => { $('next-module' + sfx).hidden = true; });
+      state.nextLinkFor = {};
       setMomentCount('one');
       updateFocusTips();
       $('more-detail').open = false;
@@ -1114,7 +1148,7 @@
     if (d.momentCount) state.momentCount = d.momentCount;
     state.resources = new Set(d.resources || []); state.resourcesTouched = !!d.resourcesTouched;
     state.liveNotes = d.liveNotes || {};
-    state.nextLinkFor = d.nextLinkFor || '';
+    state.nextLinkFor = typeof d.nextLinkFor === 'string' ? { '': d.nextLinkFor } : (d.nextLinkFor || {});
     state.q = d.q || {};
     if (QUICK.some(q => q.id === d.quickId)) state.quickId = d.quickId;
     if (['post', 'quick'].includes(d.mode)) state.mode = d.mode;
@@ -1164,6 +1198,7 @@
     $('routine-fields').innerHTML = ROUTINES.map(r =>
       `<div class="field"><label for="p-rt-${r.key}">${esc(r.label)}${r.whenApplicable ? ' <span class="opt-tag">When applicable</span>' : ''}</label><input type="text" id="p-rt-${r.key}" data-save placeholder="One sentence on what you observed" /><div class="hint" id="live-${r.key}" style="display:none"></div></div>`).join('');
     $('focus-areas').innerHTML = AREA_SFX.map(areaBlockHtml).join('');
+    $('next-modules').innerHTML = NEXT_SFX.map(nextModuleHtml).join('');
     document.querySelectorAll('#form-pane [data-show=post] [data-ac]').forEach(setupAutocomplete);
 
     try { $('coach-name').value = localStorage.getItem(COACH_KEY) || ''; } catch (e) {}
@@ -1218,7 +1253,21 @@
       $('focus-area' + sfx).hidden = true;
       updateFocusTips(); syncFocusResource(); render();
     });
-    $('p-next-link').addEventListener('input', () => { state.nextLinkFor = normName(val('p-next-module')); });
+    $('next-modules').addEventListener('input', e => {
+      const sfx = e.target.dataset.nextLink;
+      if (sfx !== undefined) state.nextLinkFor[sfx] = normName(val('p-next-module' + sfx));
+    });
+    $('add-module-btn').addEventListener('click', () => {
+      const next = NEXT_SFX.find(sfx => $('next-module' + sfx).hidden);
+      if (next) { $('next-module' + next).hidden = false; $('p-next-module' + next).focus(); render(); }
+    });
+    $('next-modules').addEventListener('click', e => {
+      const btn = e.target.closest('[data-remove-module]'); if (!btn) return;
+      const sfx = btn.dataset.removeModule;
+      $('p-next-module' + sfx).value = ''; $('p-next-link' + sfx).value = '';
+      $('next-module' + sfx).hidden = true;
+      render();
+    });
     document.querySelector('[data-show=post]').addEventListener('input', e => { if (!e.target.dataset.res) render(); });
     document.querySelector('[data-show=post]').addEventListener('change', e => { if (e.target.type === 'checkbox' && !e.target.dataset.res) { e.target.closest('.check')?.classList.toggle('on', e.target.checked); render(); } });
     document.querySelectorAll('[data-tip]').forEach(btn => btn.addEventListener('click', () => $(btn.dataset.tip).classList.toggle('open')));
