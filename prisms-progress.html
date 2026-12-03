@@ -59,6 +59,11 @@
     .slot-body { padding: 0 14px 12px; }
     .name-wrap { position: relative; }
     .name-wrap input[type=text] { padding-right: 38px; }
+    .ac-dropdown { display: none; position: absolute; top: calc(100% + 2px); left: 0; right: 0; background: white; border: 1px solid var(--gray-200); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); z-index: 50; max-height: 300px; overflow-y: auto; }
+    .ac-dropdown.open { display: block; }
+    .ac-group-label { position: sticky; top: 0; background: white; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: var(--gray-400); padding: 8px 12px 4px; }
+    .ac-item { padding: 8px 12px; font-size: 13px; cursor: pointer; color: var(--gray-700); }
+    .ac-item:hover, .ac-item.highlighted { background: var(--navy-light); color: var(--navy); }
     .clear-name { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 28px; height: 28px; border: none; border-radius: 50%; background: var(--gray-100); color: var(--gray-700); font-size: 13px; cursor: pointer; line-height: 1; }
     .clear-name:hover { background: var(--gray-200); }
     .clear-name[hidden] { display: none; }
@@ -219,7 +224,7 @@
 
     <div class="card">
       <div class="card-title">Priority modules</div>
-      <div class="card-desc">Up to five, in the order they should appear on the report (left to right). Every slot is optional. Start typing for suggestions, or enter any module name.</div>
+      <div class="card-desc">Up to five, in the order they should appear on the report (left to right). Every slot is optional. Click a name to choose from the list, or type any module name.</div>
       <div class="view-row">
         <span class="view-label">Teacher page shows</span>
         <div class="style-toggle" role="group" aria-label="Which modules the teacher page shows">
@@ -272,9 +277,7 @@
   </div>
 </div>
 
-<datalist id="module-suggestions"></datalist>
-<datalist id="sb-suggestions"></datalist>
-
+<script src="assets/toolkit-links.js?v=4"></script>
 <script src="assets/vendor/jspdf.umd.min.js"></script>
 <script>
   // ═══════════════════════════════════════════════════════════
@@ -485,8 +488,66 @@
   const $ = id => document.getElementById(id);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-  $('module-suggestions').innerHTML = MODULE_SUGGESTIONS.map(n => `<option value="${esc(n)}">`).join('');
-  $('sb-suggestions').innerHTML = SB_SUGGESTIONS.map(n => `<option value="${esc(n)}">`).join('');
+  // Module pickers work like the Coaching Emails tool: clicking opens the full list (Math, then
+  // Science, A–Z within each), typing narrows it, and any name can still be typed.
+  const AC_SORT = (x, y) => x.localeCompare(y, 'en', { sensitivity: 'base', numeric: true });
+  const AC_LISTS = (() => {
+    const byKind = {};
+    Object.entries(window.PRISMS_TOOLKITS || {}).forEach(([name, t]) => { (byKind[t.kind] = byKind[t.kind] || []).push(name); });
+    const make = (labels, fallback, fallbackLabel) => {
+      const groups = labels.filter(l => byKind[l]).map(l => ({ label: l, items: byKind[l].slice().sort(AC_SORT) }));
+      return groups.length ? groups : [{ label: fallbackLabel, items: fallback.slice().sort(AC_SORT) }];
+    };
+    return {
+      modules: make(['Math modules', 'Science modules'], MODULE_SUGGESTIONS, 'Modules'),
+      sb: make(['Math Skill Builders', 'Science Skill Builders'], SB_SUGGESTIONS, 'Skill Builders'),
+    };
+  })();
+  const acNorm = s => (s || '').toLowerCase().replace(/[’']/g, "'").replace(/\s+/g, ' ').trim();
+  function setupAutocomplete(input) {
+    if (input.dataset.acReady) return; input.dataset.acReady = '1';
+    const dropdown = document.createElement('div'); dropdown.className = 'ac-dropdown';
+    input.parentElement.appendChild(dropdown);
+    const all = []; AC_LISTS[input.dataset.ac].forEach(g => g.items.forEach(item => all.push({ g: g.label, item })));
+    const noun = input.dataset.ac === 'sb' ? 'Skill Builder' : 'module';
+    let hi = -1;
+    const close = () => { dropdown.classList.remove('open'); hi = -1; };
+    const pick = v => { input.value = v; close(); input.dispatchEvent(new Event('input', { bubbles: true })); };
+    const show = showAll => {
+      const q = showAll ? '' : input.value.trim().toLowerCase();
+      dropdown.innerHTML = ''; hi = -1;
+      const matches = q ? all.filter(x => x.item.toLowerCase().includes(q)) : all;
+      if (!matches.length) {
+        dropdown.innerHTML = `<div class="ac-group-label" style="text-transform:none;letter-spacing:0;font-weight:500;padding:10px 12px">No ${noun} by that name. You can keep it as typed.</div>`;
+        dropdown.classList.add('open'); return;
+      }
+      let last = '';
+      matches.forEach(m => {
+        if (m.g !== last) { const gl = document.createElement('div'); gl.className = 'ac-group-label'; gl.textContent = m.g; dropdown.appendChild(gl); last = m.g; }
+        const it = document.createElement('div'); it.className = 'ac-item'; it.textContent = m.item;
+        if (m.item === input.value.trim()) it.classList.add('highlighted');
+        it.addEventListener('mousedown', ev => { ev.preventDefault(); pick(m.item); });
+        dropdown.appendChild(it);
+      });
+      dropdown.classList.add('open');
+      dropdown.querySelector('.ac-item.highlighted')?.scrollIntoView({ block: 'nearest' });
+    };
+    input.addEventListener('focus', () => show(true));
+    input.addEventListener('click', () => { if (!dropdown.classList.contains('open')) show(true); });
+    input.addEventListener('input', e => { if (e.isTrusted) show(false); });
+    input.addEventListener('keydown', e => {
+      if (!dropdown.classList.contains('open')) { if (e.key === 'ArrowDown') { e.preventDefault(); show(true); } return; }
+      const items = dropdown.querySelectorAll('.ac-item');
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); hi = Math.max(0, Math.min(items.length - 1, hi + (e.key === 'ArrowDown' ? 1 : -1))); items.forEach((it, i) => it.classList.toggle('highlighted', i === hi)); items[hi]?.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter' && hi >= 0) { e.preventDefault(); pick(items[hi].textContent); }
+      else if (e.key === 'Escape' || e.key === 'Tab') close();
+    });
+    input.addEventListener('blur', () => {
+      setTimeout(close, 150);
+      const exact = all.find(x => acNorm(x.item) === acNorm(input.value));
+      if (exact && exact.item !== input.value) { input.value = exact.item; input.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+  }
 
   function renderSlots() {
     $('slots').innerHTML = state.modules.map((m, i) => `
@@ -500,27 +561,29 @@
           <div class="field">
             <label for="mod-${i}-name">Module name</label>
             <div class="name-wrap">
-              <input type="text" id="mod-${i}-name" list="module-suggestions" autocomplete="off" data-slot="${i}" data-field="name" value="${esc(m.name)}" placeholder="e.g. DNA Structure & Function" />
+              <input type="text" id="mod-${i}-name" data-ac="modules" autocomplete="off" data-slot="${i}" data-field="name" value="${esc(m.name)}" placeholder="Click to choose, or type to search" />
               <button type="button" class="clear-name" data-clear-name="${i}" aria-label="Clear Module ${i + 1} name" title="Clear name" ${m.name ? '' : 'hidden'}>✕</button>
             </div>
           </div>
           ${MILESTONES.map(ms => `
             <div class="milestone">
               <label class="check"><input type="checkbox" data-slot="${i}" data-done="${ms.key}" ${m.done[ms.key] ? 'checked' : ''} /> <span>${esc(ms.label)}</span></label>
-              ${ms.nameKey ? `<div class="field sb-name"><input type="text" list="sb-suggestions" autocomplete="off" aria-label="Module ${i + 1} ${esc(ms.label)} name (optional)" data-slot="${i}" data-field="${ms.nameKey}" value="${esc(m[ms.nameKey])}" placeholder="Skill Builder name (optional)" /></div>` : ''}
+              ${ms.nameKey ? `<div class="field sb-name"><div class="name-wrap"><input type="text" data-ac="sb" autocomplete="off" aria-label="Module ${i + 1} ${esc(ms.label)} name (optional)" data-slot="${i}" data-field="${ms.nameKey}" value="${esc(m[ms.nameKey])}" placeholder="Skill Builder name (optional)" /></div></div>` : ''}
             </div>`).join('')}
           <button type="button" class="slot-reset" data-reset-slot="${i}">Clear this module</button>
         </div>
       </details>`).join('');
+    $('slots').querySelectorAll('[data-ac]').forEach(setupAutocomplete);
     updateSlotSummaries();
   }
 
   function renderExtras() {
     $('extra-sbs').innerHTML = state.extraSBs.map((v, i) => `
       <div class="field"><div class="name-wrap">
-        <input type="text" list="sb-suggestions" autocomplete="off" data-extra="${i}" value="${esc(v)}" placeholder="Skill Builder name" aria-label="Skill Builder ${i + 1}" />
+        <input type="text" data-ac="sb" autocomplete="off" data-extra="${i}" value="${esc(v)}" placeholder="Skill Builder name" aria-label="Skill Builder ${i + 1}" />
         <button type="button" class="clear-name" data-remove-extra="${i}" aria-label="Remove Skill Builder ${i + 1}" title="Remove">✕</button>
       </div></div>`).join('');
+    $('extra-sbs').querySelectorAll('[data-ac]').forEach(setupAutocomplete);
     $('sb-add').hidden = state.extraSBs.length >= MAX_EXTRA_SB;
   }
   $('sb-add').addEventListener('click', () => {
