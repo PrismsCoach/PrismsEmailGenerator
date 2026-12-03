@@ -375,7 +375,7 @@
   const AC_GROUPS = (() => {
     const groups = {};
     Object.entries(TOOLKITS).forEach(([name, t]) => { (groups[t.kind] = groups[t.kind] || []).push(name); });
-    return ['Math modules', 'Science modules', 'Math Skill Builders', 'Science Skill Builders'].filter(g => groups[g]).map(g => ({ label: g, items: groups[g] }));
+    return ['Math modules', 'Science modules', 'Math Skill Builders', 'Science Skill Builders'].filter(g => groups[g]).map(g => ({ label: g, items: groups[g].sort((x, y) => x.localeCompare(y, 'en', { sensitivity: 'base', numeric: true })) }));
   })();
 
   const SAVE_KEY = 'prisms-email-draft-v3';
@@ -1005,7 +1005,7 @@
   }
 
   // ─── Autocomplete ──────────────────────────────────────
-  // Module picker: clicking the field opens the full list (math, then science[, then Skill Builders]);
+  // Module picker: clicking the field opens the full list (math, then science[, then Skill Builders]), A–Z within each group;
   // typing narrows it. data-ac="modules" limits the list to content modules.
   function setupAutocomplete(input) {
     const dropdown = input.parentElement.querySelector('.ac-dropdown');
