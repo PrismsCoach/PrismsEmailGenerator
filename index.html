@@ -582,6 +582,7 @@
     date:         { label: 'Date', type: 'date', req: true },
     tiDate:       { label: 'Teacher Institute date', type: 'date', req: true },
     module:       { label: 'Module name', type: 'module', req: true },
+    skillBuilder: { label: 'Skill Builder', type: 'sb', hint: 'Names it in the email and links its Toolkit and Lesson Slides. Leave blank to keep the email general.' },
     cfu:          { label: 'Which CFU?', type: 'choice', options: ['Proximal CFU', 'End-of-Unit CFU', 'Both'], req: true },
     part:         { label: 'Which part?', type: 'choice', options: ['Part 1', 'Part 2', 'Both'], hint: 'Names the part in the email and links only its Synthesis Activity and Lesson Guide.', show: () => (toolkitFor(qv('module')) || {}).synthParts !== 1 },
     week:         { label: 'Week of', req: true, ph: 'e.g. May 4' },
@@ -680,11 +681,13 @@
         B.push({ t: 'p', html: 'Looking forward to working alongside you!' });
         signoff(B, 'Warmly,');
       } },
-    { id: 'pre-skill', group: 'Before a visit', name: 'Skill Builder Day', when: 'Send 48 hours before the visit', fields: ['teacher', 'date'],
+    { id: 'pre-skill', group: 'Before a visit', name: 'Skill Builder Day', when: 'Send 48 hours before the visit', fields: ['teacher', 'date', 'skillBuilder'],
       subject: () => 'Preparing for Our Prisms Skill Builder Day',
       build: (B, f) => {
         B.push({ t: 'p', html: 'Hi ' + f.teacher + ',' });
-        B.push({ t: 'p', html: 'I’m looking forward to joining your class on ' + b(f.date) + ' for a Skill Builder Day!' });
+        // Optional Skill Builder: when picked, name it (bold, linked to its Toolkit) and link its Lesson Slides.
+        const sbName = qv('skillBuilder'), sb = toolkitFor(sbName) || {};
+        B.push({ t: 'p', html: 'I’m looking forward to joining your class on ' + b(f.date) + ' for a Skill Builder Day' + (sbName ? ' with ' + aModule(sbName, sb.toolkit) : '') + '!' });
         B.push({ t: 'h', text: 'Before the Visit' });
         B.push({ t: 'ul', items: [
           'Identify the ' + b('specific skill') + ' students need to practice/strengthen.',
@@ -692,7 +695,7 @@
           'Select the ' + b('specific Skill Builder tasks') + ' that target that need. Whenever possible, assign targeted tasks rather than the entire Skill Builder.',
           'If time allows, complete the selected tasks in the headset.' ] });
         B.push({ t: 'h', text: 'For Skill Builder Day' });
-        B.push({ t: 'ul', items: ['Teacher Dashboard open with the Skill Builder ready to assign', 'Student login cards printed', 'Headsets fully charged', 'Skill Builder Lesson Slides and any accompanying activities printed, if using'] });
+        B.push({ t: 'ul', items: ['Teacher Dashboard open with the Skill Builder ready to assign', 'Student login cards printed', 'Headsets fully charged', a('Skill Builder Lesson Slides', sb.slides) + ' and any accompanying activities printed, if using'] });
         B.push({ t: 'p', html: 'During our visit, we’ll work together to ' + b('monitor student progress, provide just-in-time feedback, and use what we see to determine next instructional steps.') });
         B.push({ t: 'p', html: 'If there’s anything you’d like me to know or focus on ahead of time, please let me know.' });
         B.push({ t: 'p', html: 'Looking forward to working alongside you!' });
@@ -851,6 +854,7 @@
       if (f.type === 'choice') { const cur = v || f.def || ''; return `<div class="field"><span class="label">${f.req || f.def ? esc(f.label) : lab}</span><div class="chips">${f.options.map(o => `<button type="button" class="chip" data-q-choice="${key}" data-value="${esc(o)}" aria-pressed="${cur === o}">${esc(o)}</button>`).join('')}</div>${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`; }
       if (f.type === 'module') return `<div class="field"><label for="${id}">${lab}</label><div class="ac-wrap"><input type="text" id="${id}" data-q="${key}" data-ac="modules" value="${esc(v)}" placeholder="Click to choose, or type to search" autocomplete="off" /><div class="ac-dropdown"></div></div><div class="hint" id="q-module-status"></div></div>
         <div class="field" id="q-module-link-field" style="display:none"><label for="q-moduleLink">Module Toolkit link</label><input type="url" id="q-moduleLink" data-q="moduleLink" value="${esc(state.q.moduleLink || '')}" placeholder="Paste the Toolkit link" /><div class="hint" data-link-hint="q-moduleLink"></div></div>`;
+      if (f.type === 'sb') return `<div class="field"><label for="${id}">${lab}</label><div class="ac-wrap"><input type="text" id="${id}" data-q="${key}" data-ac="sb" value="${esc(v)}" placeholder="Click to choose, or type to search" autocomplete="off" /><div class="ac-dropdown"></div></div><div class="hint">${esc(f.hint)}</div><div class="hint" id="q-sb-status"></div></div>`;
       const type = f.type === 'date' ? 'date' : f.type === 'link' ? 'url' : 'text';
       return `<div class="field"><label for="${id}">${lab}</label><input type="${type}" id="${id}" data-q="${key}" value="${esc(v)}" placeholder="${esc(f.ph || (f.type === 'link' ? 'Paste link' : ''))}" />${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}${f.type === 'link' ? `<div class="hint" data-link-hint="${id}"></div>` : ''}</div>`;
     };
@@ -911,6 +915,12 @@
     });
     $('add-module-btn').hidden = !val('p-next-module') || NEXT_SFX.every(sfx => !$('next-module' + sfx).hidden);
     if (!post) moduleStatus(qv('module'), $('q-module-status'), $('q-module-link-field'));
+    if (!post && $('q-sb-status')) {
+      const sbName = qv('skillBuilder'), t = toolkitFor(sbName), known = !!t;
+      $('q-sb-status').textContent = !sbName ? '' : !known ? 'Not on our list, so the name will appear without a link.'
+        : t.slides ? '✓ Toolkit and Lesson Slides found and linked' : '✓ Toolkit linked (no Lesson Slides on file for this one)';
+      $('q-sb-status').className = 'hint' + (sbName ? (known ? ' ok' : ' warn') : '');
+    }
     document.querySelectorAll('[data-qwrap]').forEach(w => { w.hidden = !qShown(w.dataset.qwrap); });
     ROUTINES.forEach(r => {
       const n = state.liveNotes[r.key]; const el = $('live-' + r.key);
@@ -1009,7 +1019,8 @@
   // typing narrows it. data-ac="modules" limits the list to content modules.
   function setupAutocomplete(input) {
     const dropdown = input.parentElement.querySelector('.ac-dropdown');
-    const groups = input.dataset.ac === 'modules' ? AC_GROUPS.filter(g => /modules$/.test(g.label)) : AC_GROUPS;
+    const groups = input.dataset.ac === 'modules' ? AC_GROUPS.filter(g => /modules$/.test(g.label))
+      : input.dataset.ac === 'sb' ? AC_GROUPS.filter(g => /Skill Builders$/.test(g.label)) : AC_GROUPS;
     const all = []; groups.forEach(g => g.items.forEach(item => all.push({ g: g.label, item })));
     let hi = -1;
     const close = () => { dropdown.classList.remove('open'); hi = -1; };
@@ -1019,7 +1030,7 @@
       dropdown.innerHTML = ''; hi = -1;
       const matches = q ? all.filter(x => x.item.toLowerCase().includes(q)) : all;
       if (!matches.length) {
-        dropdown.innerHTML = '<div class="ac-group-label" style="text-transform:none;letter-spacing:0;font-weight:500;padding:10px 12px">No module by that name. You can keep it as typed.</div>';
+        dropdown.innerHTML = `<div class="ac-group-label" style="text-transform:none;letter-spacing:0;font-weight:500;padding:10px 12px">No ${input.dataset.ac === 'sb' ? 'Skill Builder' : 'module'} by that name. You can keep it as typed.</div>`;
         dropdown.classList.add('open'); return;
       }
       let last = '';
