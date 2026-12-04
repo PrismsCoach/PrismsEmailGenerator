@@ -403,6 +403,11 @@
   const qOpt = key => qv(key) || (QF[key] && QF[key].def) || '';
   const qMode = () => qOpt('schedMode');
   const qShown = key => !QF[key].show || QF[key].show();
+  // Content Module Day and Skill Builder Day take up to three names; this is how many slots are open.
+  const qSlots = base => Math.min(3, Math.max(1, +(state.q[base + 'Slots'] || 1)));
+  const MULTI = { module: ['module', 'module2', 'module3'], skillBuilder: ['skillBuilder', 'skillBuilder2', 'skillBuilder3'] };
+  const PART_FOR = { module: 'part', module2: 'part2', module3: 'part3' };
+  const joinAnd = xs => xs.length < 3 ? xs.join(' and ') : xs.slice(0, -1).join(', ') + ', and ' + xs[xs.length - 1];
 
   // ─── Small helpers ─────────────────────────────────────
   function esc(s) { return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -473,6 +478,38 @@
       return b('Lesson Guide') + ' (' + a('Part 1', m.lessonGuide) + ', ' + a('Part 2', m.lessonGuide2) + ')';
     }
     return b(a('Lesson Guide', m.lessonGuide));
+  }
+
+  // Content Module Day with two or three modules: same approved checklist, with each module's own
+  // files listed after the phrase, e.g. "Synthesis Activities (DNA Structure & Function: Part I, Part II; Transforming Triangles)".
+  function buildMultiModuleDay(B, f, mods) {
+    const partLabel = p => p === 'Both' ? ' (Parts 1 and 2)' : p ? ' (' + p + ')' : '';
+    const name = x => x.name ? x.name : '';
+    const label = x => x.name ? '<strong>' + esc(x.name) + '</strong>' : ph('Module Name');
+    const twoParts = (x, url1, url2, l1, l2) => {
+      if (x.part === 'Part 1') return label(x) + ': ' + a(l1, url1);
+      if (x.part === 'Part 2') return label(x) + ': ' + a(l2, url2);
+      return label(x) + ': ' + a(l1, url1) + ', ' + a(l2, url2);
+    };
+    const synth = x => x.m.synthParts === 2 ? twoParts(x, x.m.synth1, x.m.synth2, 'Part I', 'Part II') : aModule(name(x), x.m.synthParts === 1 ? x.m.synth1 : '');
+    const guide = x => x.m.lessonGuide2 ? twoParts(x, x.m.lessonGuide, x.m.lessonGuide2, 'Part 1', 'Part 2') : aModule(name(x), x.m.lessonGuide);
+    const list = (fn) => mods.map(x => x.name ? fn(x) : ph('Module Name')).join('; ');
+    B.push({ t: 'p', html: 'I’m looking forward to joining your class on ' + b(f.date) + ' for ' + joinAnd(mods.map(x => b((x.name ? aModule(x.name, x.m.toolkit) : ph('Module Name')) + esc(partLabel(x.part))))) + '!' });
+    B.push({ t: 'p', html: 'As you prepare, please make sure you have:' });
+    B.push({ t: 'h', text: 'Before the Visit' });
+    B.push({ t: 'ul', items: [
+      b('Experience each module in the headset') + ' - use hints and anticipate misconceptions to frontload.',
+      b('Watch the Module Takeaways videos (' + list(x => aModule(x.name, x.m.takeaways)) + ').'),
+      b('Complete the') + ' ' + b('Synthesis Activities') + ' (' + list(synth) + ') as a student.',
+      'Internalize and annotate the ' + b('Lesson Guides') + ' (' + list(guide) + '), focusing especially on exemplar student responses and probing questions.',
+      'Prepare your ' + b('classroom routines and materials.'),
+      'Plan for a Prerequisite Check or Skill Builder.' ] });
+    B.push({ t: 'h', text: 'For the Coaching Day' });
+    B.push({ t: 'ul', items: ['Headsets fully charged', 'Student login cards printed', 'Synthesis Activities and Language Supports ' + b('printed'), 'Lesson Slides (' + list(x => aModule(x.name, x.m.slides)) + ') ready', 'Extra batteries and wipes available', 'Teacher Dashboard open and ready'] });
+    B.push({ t: 'p', html: 'During the visit, I’ll work alongside you to support ' + b('implementation through modeling, co-teaching, in-the-moment support, and reflection based on your needs.') });
+    B.push({ t: 'p', html: 'If there’s anything you’d like me to know or focus on ahead of time, please let me know.' });
+    B.push({ t: 'p', html: 'Looking forward to working alongside you!' });
+    signoff(B, 'Warmly,');
   }
 
   // ═══ POST-COACHING ═════════════════════════════════════
@@ -582,7 +619,15 @@
     date:         { label: 'Date', type: 'date', req: true },
     tiDate:       { label: 'Teacher Institute date', type: 'date', req: true },
     module:       { label: 'Module name', type: 'module', req: true },
+    module2:      { label: 'Another module', type: 'module', extra: true, show: () => qSlots('module') >= 2 },
+    part2:        { label: 'Which part?', type: 'choice', options: ['Part 1', 'Part 2', 'Both'], show: () => qSlots('module') >= 2 && !!qv('module2') && (toolkitFor(qv('module2')) || {}).synthParts !== 1 },
+    module3:      { label: 'Another module', type: 'module', extra: true, show: () => qSlots('module') >= 3 },
+    part3:        { label: 'Which part?', type: 'choice', options: ['Part 1', 'Part 2', 'Both'], show: () => qSlots('module') >= 3 && !!qv('module3') && (toolkitFor(qv('module3')) || {}).synthParts !== 1 },
+    addModule:    { type: 'add', base: 'module', label: '+ Add another module', show: () => !!qv('module') && qSlots('module') < 3 },
     skillBuilder: { label: 'Skill Builder', type: 'sb', hint: 'Names it in the email and links its Toolkit and Lesson Slides. Leave blank to keep the email general.' },
+    skillBuilder2:{ label: 'Another Skill Builder', type: 'sb', extra: true, show: () => qSlots('skillBuilder') >= 2 },
+    skillBuilder3:{ label: 'Another Skill Builder', type: 'sb', extra: true, show: () => qSlots('skillBuilder') >= 3 },
+    addSkillBuilder: { type: 'add', base: 'skillBuilder', label: '+ Add another Skill Builder', show: () => !!qv('skillBuilder') && qSlots('skillBuilder') < 3 },
     cfu:          { label: 'Which CFU?', type: 'choice', options: ['Proximal CFU', 'End-of-Unit CFU', 'Both'], req: true },
     part:         { label: 'Which part?', type: 'choice', options: ['Part 1', 'Part 2', 'Both'], hint: 'Names the part in the email and links only its Synthesis Activity and Lesson Guide.', show: () => (toolkitFor(qv('module')) || {}).synthParts !== 1 },
     week:         { label: 'Week of', req: true, ph: 'e.g. May 4' },
@@ -621,13 +666,15 @@
         B.push({ t: 'p', html: 'Looking forward to a great first experience with your students!' });
         signoff(B, 'Warmly,');
       } },
-    { id: 'pre-module', group: 'Before a visit', name: 'Content Module Day', when: 'Send 48 hours before the visit', fields: ['teacher', 'date', 'module', 'part'],
+    { id: 'pre-module', group: 'Before a visit', name: 'Content Module Day', when: 'Send 48 hours before the visit', fields: ['teacher', 'date', 'module', 'part', 'module2', 'part2', 'module3', 'part3', 'addModule'],
       subject: () => 'Preparing for Our Prisms Coaching Day',
       build: (B, f) => {
         const m = f.mod();
         B.push({ t: 'p', html: 'Hi ' + f.teacher + ',' });
         const part = f.part();
         const partLabel = part === 'Both' ? ' (Parts 1 and 2)' : part ? ' (' + part + ')' : '';
+        const extras = f.extraModules();
+        if (extras.length) { buildMultiModuleDay(B, f, [{ name: qv('module'), m, part }, ...extras]); return; }
         B.push({ t: 'p', html: 'I’m looking forward to joining your class on ' + b(f.date) + ' for ' + b(f.moduleLink(m.toolkit) + esc(partLabel)) + '!' });
         B.push({ t: 'p', html: 'As you prepare, please make sure you have:' });
         B.push({ t: 'h', text: 'Before the Visit' });
@@ -681,13 +728,16 @@
         B.push({ t: 'p', html: 'Looking forward to working alongside you!' });
         signoff(B, 'Warmly,');
       } },
-    { id: 'pre-skill', group: 'Before a visit', name: 'Skill Builder Day', when: 'Send 48 hours before the visit', fields: ['teacher', 'date', 'skillBuilder'],
+    { id: 'pre-skill', group: 'Before a visit', name: 'Skill Builder Day', when: 'Send 48 hours before the visit', fields: ['teacher', 'date', 'skillBuilder', 'skillBuilder2', 'skillBuilder3', 'addSkillBuilder'],
       subject: () => 'Preparing for Our Prisms Skill Builder Day',
       build: (B, f) => {
         B.push({ t: 'p', html: 'Hi ' + f.teacher + ',' });
-        // Optional Skill Builder: when picked, name it (bold, linked to its Toolkit) and link its Lesson Slides.
-        const sbName = qv('skillBuilder'), sb = toolkitFor(sbName) || {};
-        B.push({ t: 'p', html: 'I’m looking forward to joining your class on ' + b(f.date) + ' for a Skill Builder Day' + (sbName ? ' with ' + aModule(sbName, sb.toolkit) : '') + '!' });
+        // Optional Skill Builders (up to three): name each (bold, linked to its Toolkit) and link their Lesson Slides.
+        const sbs = MULTI.skillBuilder.filter(k => qShown(k) && qv(k)).map(k => ({ name: qv(k), t: toolkitFor(qv(k)) || {} }));
+        B.push({ t: 'p', html: 'I’m looking forward to joining your class on ' + b(f.date) + ' for a Skill Builder Day' + (sbs.length ? ' with ' + joinAnd(sbs.map(x => aModule(x.name, x.t.toolkit))) : '') + '!' });
+        const withSlides = sbs.filter(x => x.t.slides);
+        const sbSlides = sbs.length === 1 ? a('Skill Builder Lesson Slides', sbs[0].t.slides)
+          : withSlides.length ? 'Skill Builder Lesson Slides (' + withSlides.map(x => aModule(x.name, x.t.slides)).join(', ') + ')' : 'Skill Builder Lesson Slides';
         B.push({ t: 'h', text: 'Before the Visit' });
         B.push({ t: 'ul', items: [
           'Identify the ' + b('specific skill') + ' students need to practice/strengthen.',
@@ -695,7 +745,7 @@
           'Select the ' + b('specific Skill Builder tasks') + ' that target that need. Whenever possible, assign targeted tasks rather than the entire Skill Builder.',
           'If time allows, complete the selected tasks in the headset.' ] });
         B.push({ t: 'h', text: 'For Skill Builder Day' });
-        B.push({ t: 'ul', items: ['Teacher Dashboard open with the Skill Builder ready to assign', 'Student login cards printed', 'Headsets fully charged', a('Skill Builder Lesson Slides', sb.slides) + ' and any accompanying activities printed, if using'] });
+        B.push({ t: 'ul', items: ['Teacher Dashboard open with the Skill Builder ready to assign', 'Student login cards printed', 'Headsets fully charged', sbSlides + ' and any accompanying activities printed, if using'] });
         B.push({ t: 'p', html: 'During our visit, we’ll work together to ' + b('monitor student progress, provide just-in-time feedback, and use what we see to determine next instructional steps.') });
         B.push({ t: 'p', html: 'If there’s anything you’d like me to know or focus on ahead of time, please let me know.' });
         B.push({ t: 'p', html: 'Looking forward to working alongside you!' });
@@ -821,6 +871,7 @@
       },
       // Part only applies to two-part (or unknown) modules; single-part modules ignore it.
       part: () => qShown('part') ? qv('part') : '',
+      extraModules: () => ['module2', 'module3'].filter(k => qShown(k) && qv(k)).map(k => ({ name: qv(k), m: moduleMaterials(qv(k), ''), part: qShown(PART_FOR[k]) ? qv(PART_FOR[k]) : '' })),
       // Module names are always bold in the email so they stand out.
       moduleName: b(qv('module') ? esc(qv('module')) : ph('Module Name')),
       mod: () => moduleMaterials(qv('module'), qv('moduleLink')),
@@ -852,9 +903,11 @@
       const lab = `${esc(f.label)}${f.req ? ' <span class="req">*</span>' : (f.type === 'check' ? '' : ' <span class="opt-tag">Optional</span>')}`;
       if (f.type === 'check') return `<label class="check${v ? ' on' : ''}" style="margin-bottom:12px"><input type="checkbox" data-q="${key}" ${v ? 'checked' : ''} /><span>${esc(f.label)}<span class="check-sub">${esc(f.sub || '')}</span></span></label>`;
       if (f.type === 'choice') { const cur = v || f.def || ''; return `<div class="field"><span class="label">${f.req || f.def ? esc(f.label) : lab}</span><div class="chips">${f.options.map(o => `<button type="button" class="chip" data-q-choice="${key}" data-value="${esc(o)}" aria-pressed="${cur === o}">${esc(o)}</button>`).join('')}</div>${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}</div>`; }
+      if (f.type === 'add') return `<button type="button" class="btn btn-ghost btn-small" data-q-add="${f.base}" style="margin:0 0 14px">${esc(f.label)}</button>`;
+      if (f.extra) return `<hr class="divider" /><div class="field"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><label for="${id}" class="label">${esc(f.label)}</label><button type="button" class="tip-toggle" data-q-remove="${key}" style="color:var(--gray-500);margin:0">Remove</button></div><div class="ac-wrap"><input type="text" id="${id}" data-q="${key}" data-ac="${f.type === 'sb' ? 'sb' : 'modules'}" value="${esc(v)}" placeholder="Click to choose, or type to search" autocomplete="off" /><div class="ac-dropdown"></div></div><div class="hint" id="q-${key}-status"></div></div>`;
       if (f.type === 'module') return `<div class="field"><label for="${id}">${lab}</label><div class="ac-wrap"><input type="text" id="${id}" data-q="${key}" data-ac="modules" value="${esc(v)}" placeholder="Click to choose, or type to search" autocomplete="off" /><div class="ac-dropdown"></div></div><div class="hint" id="q-module-status"></div></div>
         <div class="field" id="q-module-link-field" style="display:none"><label for="q-moduleLink">Module Toolkit link</label><input type="url" id="q-moduleLink" data-q="moduleLink" value="${esc(state.q.moduleLink || '')}" placeholder="Paste the Toolkit link" /><div class="hint" data-link-hint="q-moduleLink"></div></div>`;
-      if (f.type === 'sb') return `<div class="field"><label for="${id}">${lab}</label><div class="ac-wrap"><input type="text" id="${id}" data-q="${key}" data-ac="sb" value="${esc(v)}" placeholder="Click to choose, or type to search" autocomplete="off" /><div class="ac-dropdown"></div></div><div class="hint">${esc(f.hint)}</div><div class="hint" id="q-sb-status"></div></div>`;
+      if (f.type === 'sb') return `<div class="field"><label for="${id}">${lab}</label><div class="ac-wrap"><input type="text" id="${id}" data-q="${key}" data-ac="sb" value="${esc(v)}" placeholder="Click to choose, or type to search" autocomplete="off" /><div class="ac-dropdown"></div></div><div class="hint">${esc(f.hint)}</div><div class="hint" id="q-${key}-status"></div></div>`;
       const type = f.type === 'date' ? 'date' : f.type === 'link' ? 'url' : 'text';
       return `<div class="field"><label for="${id}">${lab}</label><input type="${type}" id="${id}" data-q="${key}" value="${esc(v)}" placeholder="${esc(f.ph || (f.type === 'link' ? 'Paste link' : ''))}" />${f.hint ? `<div class="hint">${esc(f.hint)}</div>` : ''}${f.type === 'link' ? `<div class="hint" data-link-hint="${id}"></div>` : ''}</div>`;
     };
@@ -915,12 +968,14 @@
     });
     $('add-module-btn').hidden = !val('p-next-module') || NEXT_SFX.every(sfx => !$('next-module' + sfx).hidden);
     if (!post) moduleStatus(qv('module'), $('q-module-status'), $('q-module-link-field'));
-    if (!post && $('q-sb-status')) {
-      const sbName = qv('skillBuilder'), t = toolkitFor(sbName), known = !!t;
-      $('q-sb-status').textContent = !sbName ? '' : !known ? 'Not on our list, so the name will appear without a link.'
+    if (!post) [...MULTI.skillBuilder, 'module2', 'module3'].forEach(k => {
+      const el = $('q-' + k + '-status'); if (!el) return;
+      const name = qv(k), t = toolkitFor(name), known = !!t, sb = k.startsWith('skill');
+      el.textContent = !name ? '' : !known ? 'Not on our list, so the name will appear without a link.'
+        : !sb ? '✓ Toolkit materials found and linked'
         : t.slides ? '✓ Toolkit and Lesson Slides found and linked' : '✓ Toolkit linked (no Lesson Slides on file for this one)';
-      $('q-sb-status').className = 'hint' + (sbName ? (known ? ' ok' : ' warn') : '');
-    }
+      el.className = 'hint' + (name ? (known ? ' ok' : ' warn') : '');
+    });
     document.querySelectorAll('[data-qwrap]').forEach(w => { w.hidden = !qShown(w.dataset.qwrap); });
     ROUTINES.forEach(r => {
       const n = state.liveNotes[r.key]; const el = $('live-' + r.key);
@@ -1226,9 +1281,10 @@
       state.q[k] = e.target.type === 'checkbox' ? e.target.checked : e.target.value;
       if (k === 'moduleLink') state.q.moduleLinkFor = normName(qv('module'));
       // A part picked for one module shouldn't carry over to another.
-      if (k === 'module' && state.q.part) {
-        state.q.part = '';
-        $('q-fields').querySelectorAll('[data-q-choice="part"]').forEach(c => c.setAttribute('aria-pressed', 'false'));
+      const pk = PART_FOR[k];
+      if (pk && state.q[pk]) {
+        state.q[pk] = '';
+        $('q-fields').querySelectorAll(`[data-q-choice="${pk}"]`).forEach(c => c.setAttribute('aria-pressed', 'false'));
       }
       render();
     });
@@ -1237,6 +1293,24 @@
       state.q[k] = e.target.checked; e.target.closest('.check').classList.toggle('on', e.target.checked); render();
     });
     $('q-fields').addEventListener('click', e => {
+      const add = e.target.closest('[data-q-add]'), rm = e.target.closest('[data-q-remove]');
+      if (add) {
+        const base = add.dataset.qAdd, n = Math.min(3, qSlots(base) + 1);
+        state.q[base + 'Slots'] = n; renderQuickFields(); render();
+        $('q-' + MULTI[base][n - 1])?.focus();
+        return;
+      }
+      if (rm) {
+        // Remove this slot and move any later ones up, keeping each module's Part with it.
+        const key = rm.dataset.qRemove, base = key.startsWith('skill') ? 'skillBuilder' : 'module', keys = MULTI[base];
+        for (let i = keys.indexOf(key); i < keys.length; i++) {
+          state.q[keys[i]] = state.q[keys[i + 1]] || '';
+          if (PART_FOR[keys[i]]) state.q[PART_FOR[keys[i]]] = keys[i + 1] ? (state.q[PART_FOR[keys[i + 1]]] || '') : '';
+        }
+        state.q[base + 'Slots'] = Math.max(1, qSlots(base) - 1);
+        renderQuickFields(); render();
+        return;
+      }
       const c = e.target.closest('[data-q-choice]'); if (!c) return;
       state.q[c.dataset.qChoice] = c.dataset.value;
       c.parentElement.querySelectorAll('.chip').forEach(x => x.setAttribute('aria-pressed', x === c));
