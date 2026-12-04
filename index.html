@@ -624,7 +624,7 @@
     module3:      { label: 'Another module', type: 'module', extra: true, show: () => qSlots('module') >= 3 },
     part3:        { label: 'Which part?', type: 'choice', options: ['Part 1', 'Part 2', 'Both'], show: () => qSlots('module') >= 3 && !!qv('module3') && (toolkitFor(qv('module3')) || {}).synthParts !== 1 },
     addModule:    { type: 'add', base: 'module', label: '+ Add another module', show: () => !!qv('module') && qSlots('module') < 3 },
-    skillBuilder: { label: 'Skill Builder', type: 'sb', hint: 'Names it in the email and links its Toolkit and Lesson Slides. Leave blank to keep the email general.' },
+    skillBuilder: { label: 'Skill Builder', type: 'sb', hint: 'Names it in the email and links its Toolkit, Lesson Slides and Synthesis Activity. Leave blank to keep the email general.' },
     skillBuilder2:{ label: 'Another Skill Builder', type: 'sb', extra: true, show: () => qSlots('skillBuilder') >= 2 },
     skillBuilder3:{ label: 'Another Skill Builder', type: 'sb', extra: true, show: () => qSlots('skillBuilder') >= 3 },
     addSkillBuilder: { type: 'add', base: 'skillBuilder', label: '+ Add another Skill Builder', show: () => !!qv('skillBuilder') && qSlots('skillBuilder') < 3 },
@@ -738,6 +738,10 @@
         const withSlides = sbs.filter(x => x.t.slides);
         const sbSlides = sbs.length === 1 ? a('Skill Builder Lesson Slides', sbs[0].t.slides)
           : withSlides.length ? 'Skill Builder Lesson Slides (' + withSlides.map(x => aModule(x.name, x.t.slides)).join(', ') + ')' : 'Skill Builder Lesson Slides';
+        // "Accompanying activities" are each Skill Builder's Synthesis Activity (approved by Anurupa).
+        const withSynth = sbs.filter(x => x.t.synth1);
+        const sbActivities = sbs.length === 1 ? a('accompanying activities', sbs[0].t.synth1)
+          : withSynth.length ? 'accompanying activities (' + withSynth.map(x => aModule(x.name, x.t.synth1)).join(', ') + ')' : 'accompanying activities';
         B.push({ t: 'h', text: 'Before the Visit' });
         B.push({ t: 'ul', items: [
           'Identify the ' + b('specific skill') + ' students need to practice/strengthen.',
@@ -745,7 +749,7 @@
           'Select the ' + b('specific Skill Builder tasks') + ' that target that need. Whenever possible, assign targeted tasks rather than the entire Skill Builder.',
           'If time allows, complete the selected tasks in the headset.' ] });
         B.push({ t: 'h', text: 'For Skill Builder Day' });
-        B.push({ t: 'ul', items: ['Teacher Dashboard open with the Skill Builder ready to assign', 'Student login cards printed', 'Headsets fully charged', sbSlides + ' and any accompanying activities printed, if using'] });
+        B.push({ t: 'ul', items: ['Teacher Dashboard open with the Skill Builder ready to assign', 'Student login cards printed', 'Headsets fully charged', sbSlides + ' and any ' + sbActivities + ' printed, if using'] });
         B.push({ t: 'p', html: 'During our visit, we’ll work together to ' + b('monitor student progress, provide just-in-time feedback, and use what we see to determine next instructional steps.') });
         B.push({ t: 'p', html: 'If there’s anything you’d like me to know or focus on ahead of time, please let me know.' });
         B.push({ t: 'p', html: 'Looking forward to working alongside you!' });
@@ -973,7 +977,7 @@
       const name = qv(k), t = toolkitFor(name), known = !!t, sb = k.startsWith('skill');
       el.textContent = !name ? '' : !known ? 'Not on our list, so the name will appear without a link.'
         : !sb ? '✓ Toolkit materials found and linked'
-        : t.slides ? '✓ Toolkit and Lesson Slides found and linked' : '✓ Toolkit linked (no Lesson Slides on file for this one)';
+        : t.slides ? '✓ Toolkit, Lesson Slides and Synthesis Activity linked' : '✓ Toolkit and Synthesis Activity linked (no Lesson Slides on file for this one)';
       el.className = 'hint' + (name ? (known ? ' ok' : ' warn') : '');
     });
     document.querySelectorAll('[data-qwrap]').forEach(w => { w.hidden = !qShown(w.dataset.qwrap); });
